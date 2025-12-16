@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Red Neuronal: Fahrenheit a Celsius</title>
+    <!-- Importamos TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest"></script>
+    <!-- Importamos Chart.js para el gráfico -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800 p-6">
+
+    <div class="max-w-4xl mx-auto bg-white p-8 rounded-xl shadow-lg border border-slate-200">
+        <header class="mb-8 border-b pb-4">
+            <h1 class="text-3xl font-bold text-indigo-700">Conversor Neuronal (TensorFlow.js)</h1>
+            <p class="text-slate-500 mt-2">Red neuronal de 2 neuronas entrenada en tiempo real.</p>
+        </header>
+
+        <!-- SECCIÓN 1: ESTADO DEL ENTRENAMIENTO -->
+        <div class="mb-8">
+            <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                <span class="bg-indigo-600 text-white rounded-full w-8 h-8 flex items-center justify-center text-sm">1</span>
+                Entrenamiento del Modelo
+            </h2>
+            
+            <div id="trainingStatus" class="bg-slate-100 p-4 rounded-lg mb-4 text-sm font-mono text-slate-600">
+                Iniciando sistema...
+            </div>
+
+            <div class="relative h-64 w-full border border-slate-200 rounded-lg p-2 bg-white">
+                <canvas id="lossChart"></canvas>
+            </div>
+        </div>
+
+        <!-- SECCIÓN 2: INTERACCIÓN CON EL USUARIO -->
+        <div id="predictionSection" class="opacity-50 pointer-events-none transition-opacity duration-500">
+            <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                <span class="bg-indigo-600 text-white rounded-full w-8 h-8 flex items-center justify-center text-sm">2</span>
+                Sistema de Predicción
+            </h2>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">¿Cuántos datos deseas transformar?</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="amountInput" class="border border-slate-300 rounded px-3 py-2 w-full focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="Ej: 3">
+                        <button onclick="generateInputs()" class="bg-indigo-600 text-white px-6 py-2 rounded hover:bg-indigo-700 transition">
+                            Generar
+                        </button>
+                    </div>
+                </div>
+
+                <div id="inputsContainer" class="space-y-3 mt-4">
+                    <!-- Aquí se generarán los inputs dinámicamente -->
+                </div>
+
+                <div id="actionContainer" class="hidden mt-4">
+                    <button onclick="predictAll()" class="w-full bg-green-600 text-white px-6 py-3 rounded font-bold hover:bg-green-700 transition shadow-md">
+                        ¡Calcular con Red Neuronal!
+                    </button>
+                </div>
+
+                <div id="resultsContainer" class="mt-6 space-y-2">
+                    <!-- Resultados -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURACIÓN Y VARIABLES GLOBALES ---
+        let model;
+        const trainDataSize = 30;
+        const epochs = 1000;
+        const lossValues = [];
+        let chart;
+
+        // --- 1. GENERACIÓN DE DATOS (Igual que en Python) ---
+        function generateData() {
+            const fahrenheit = [];
+            const celsius = [];
+            for (let i = 0; i < trainDataSize; i++) {
+                // Generamos números aleatorios entre -100 y 212
+                const f = Math.random() * (212 - (-100)) + (-100);
+                fahrenheit.push(f);
+                // Fórmula SOLO para generar datos de entrenamiento (La red no ve esto)
+                celsius.push((f - 32) * (5/9));
+            }
+            return {
+                inputs: tf.tensor2d(fahrenheit, [trainDataSize, 1]),
+                labels: tf.tensor2d(celsius, [trainDataSize, 1])
+            };
+        }
+
+        // --- 2. CREACIÓN DEL MODELO ---
+        async function createAndTrainModel() {
+            const statusDiv = document.getElementById('trainingStatus');
+            statusDiv.innerHTML = "Creando modelo (Capa Oculta: 2 neuronas)...";
+
+            // Definición de la arquitectura (Idéntica a tu script de Python)
+            model = tf.sequential();
+            
+            // Capa 1: Oculta con 2 neuronas
+            model.add(tf.layers.dense({ units: 2, inputShape: [1], activation: 'linear' }));
+            
+            // Capa 2: Salida con 1 neurona
+            model.add(tf.layers.dense({ units: 1 }));
+
+            // Compilación
+            model.compile({
+                optimizer: tf.train.adam(0.1),
+                loss: 'meanSquaredError'
+            });
+
+            // Obtener datos
+            const { inputs, labels } = generateData();
+
+            statusDiv.innerHTML = `Entrenando con ${trainDataSize} datos durante ${epochs} iteraciones...`;
+
+            // Entrenamiento
+            await model.fit(inputs, labels, {
+                epochs: epochs,
+                callbacks: {
+                    onEpochEnd: (epoch, logs) => {
+                        // Guardamos la pérdida para graficar
+                        lossValues.push(logs.loss);
+                        
+                        // Actualizamos el gráfico cada 50 épocas para no saturar el renderizado
+                        if (epoch % 50 === 0 || epoch === epochs - 1) {
+                            updateChart();
+                            statusDiv.innerHTML = `Entrenando... Época: ${epoch}/${epochs} | Error (Loss): ${logs.loss.toFixed(5)}`;
+                        }
+                    }
+                }
+            });
+
+            statusDiv.innerHTML = `✅ ¡Entrenamiento Finalizado! El modelo ya "aprendió" la conversión.`;
+            statusDiv.classList.add('bg-green-100', 'text-green-800');
+            statusDiv.classList.remove('bg-slate-100');
+            
+            // Habilitar la sección de predicción
+            const predSection = document.getElementById('predictionSection');
+            predSection.classList.remove('opacity-50', 'pointer-events-none');
+        }
+
+        // --- 3. GRÁFICO (Chart.js) ---
+        function initChart() {
+            const ctx = document.getElementById('lossChart').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Magnitud de Pérdida (Error)',
+                        data: [],
+                        borderColor: '#4f46e5',
+                        backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: { display: false, title: { display: true, text: 'Épocas' } },
+                        y: { title: { display: true, text: 'Error' } }
+                    }
+                }
+            });
+        }
+
+        function updateChart() {
+            const labels = lossValues.map((_, index) => index);
+            chart.data.labels = labels;
+            chart.data.datasets[0].data = lossValues;
+            chart.update();
+        }
+
+        // --- 4. LÓGICA DE UI E INTERACCIÓN ---
+        function generateInputs() {
+            const amount = document.getElementById('amountInput').value;
+            const container = document.getElementById('inputsContainer');
+            const actionContainer = document.getElementById('actionContainer');
+            const resultsContainer = document.getElementById('resultsContainer');
+            
+            container.innerHTML = '';
+            resultsContainer.innerHTML = '';
+
+            if (!amount || amount <= 0) {
+                alert("Por favor ingresa un número válido mayor a 0.");
+                return;
+            }
+
+            for (let i = 0; i < amount; i++) {
+                const div = document.createElement('div');
+                div.className = "flex items-center gap-4 bg-slate-50 p-3 rounded border border-slate-200";
+                div.innerHTML = `
+                    <span class="font-bold text-slate-400">#${i + 1}</span>
+                    <input type="number" class="val-input flex-1 border border-slate-300 rounded px-2 py-1" placeholder="Grados Fahrenheit">
+                    <span class="text-slate-500 font-medium">°F</span>
+                `;
+                container.appendChild(div);
+            }
+            actionContainer.classList.remove('hidden');
+        }
+
+        async function predictAll() {
+            const inputs = document.querySelectorAll('.val-input');
+            const resultsContainer = document.getElementById('resultsContainer');
+            resultsContainer.innerHTML = '';
+
+            const inputValues = [];
+            inputs.forEach(input => {
+                const val = parseFloat(input.value);
+                if (!isNaN(val)) inputValues.push(val);
+            });
+
+            if (inputValues.length === 0) return;
+
+            // --- PREDICCIÓN CON TENSORFLOW ---
+            // Convertimos los valores a un tensor 2D [n, 1]
+            const tfInput = tf.tensor2d(inputValues, [inputValues.length, 1]);
+            
+            // Predicción (NO usa fórmulas, usa la red neuronal)
+            const prediction = model.predict(tfInput);
+            
+            // Obtenemos los datos del tensor a un array normal
+            const resultData = await prediction.data();
+
+            // Renderizar resultados
+            inputValues.forEach((val, index) => {
+                const celsius = resultData[index].toFixed(2);
+                const div = document.createElement('div');
+                div.className = "flex justify-between items-center bg-indigo-50 p-3 rounded border border-indigo-100 animate-fade-in";
+                div.innerHTML = `
+                    <span class="text-slate-700">Entrada: <strong>${val} °F</strong></span>
+                    <span class="text-indigo-700 text-lg">Predicción: <strong>${celsius} °C</strong></span>
+                `;
+                resultsContainer.appendChild(div);
+            });
+            
+            // Limpieza de memoria de tensores
+            tfInput.dispose();
+            prediction.dispose();
+        }
+
+        // Iniciar todo al cargar
+        window.onload = () => {
+            initChart();
+            createAndTrainModel();
+        };
+    </script>
+</body>
+</html>
